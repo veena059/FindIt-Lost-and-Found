@@ -1,7 +1,20 @@
 
-const STORAGE_KEY = "findit_items";
+// ==========================================
+// FINDIT - SHARED LOST & FOUND APPLICATION
+// ==========================================
 
-let items = JSON.parse(localStorage.getItem("finditOnlineItems") || "[]");
+// 1. SUPABASE CONNECTION
+const SUPABASE_URL = "https://yprdrkivorueanbcxaac.supabase.co";
+
+// Paste your Supabase Publishable key between the quotes.
+const SUPABASE_KEY = "sb_publishable_1m-lxaJ62njW89Tofh_c3Q_8xPA5BsK";
+
+const db = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_KEY
+);
+
+let items = [];
 let currentImage = "";
 let toastTimer;
 
@@ -13,9 +26,9 @@ const imageInput = $("image");
 const preview = $("imagePreview");
 const container = $("itemsContainer");
 
-function saveData() {
-    localStorage.setItem("finditOnlineItems", JSON.stringify(items));
-}
+// ==========================================
+// BASIC FUNCTIONS
+// ==========================================
 
 function escapeHTML(value = "") {
     return String(value).replace(/[&<>"']/g, char => ({
@@ -32,23 +45,150 @@ function showToast(message) {
     $("toast").classList.add("show");
 
     clearTimeout(toastTimer);
+
     toastTimer = setTimeout(() => {
         $("toast").classList.remove("show");
     }, 2500);
 }
 
+// ==========================================
+// LOAD REPORTS FROM SUPABASE
+// ==========================================
+
+async function loadItems() {
+    showToast("Loading shared reports...");
+
+    try {
+        const { data, error } = await db
+            .from("items")
+            .select("id, data");
+
+        if (error) throw error;
+
+        // Import old local reports only if the online
+        // database is empty.
+        if (data.length === 0) {
+            const oldItems = JSON.parse(
+                localStorage.getItem("finditOnlineItems") || "[]"
+            );
+
+            if (oldItems.length > 0) {
+                const { error: importError } = await db
+                    .from("items")
+                    .insert(
+                        oldItems.map(item => ({
+                            id: String(item.id),
+                            data: item
+                        }))
+                    );
+
+                if (importError) throw importError;
+
+                localStorage.removeItem("finditOnlineItems");
+
+                showToast("Previous reports imported!");
+                
+                return await loadItems();
+            }
+        }
+
+        items = data.map(row => ({
+            ...row.data,
+            id: row.id
+        }));
+
+        renderItems();
+        showToast("Shared reports loaded!");
+
+    } catch (error) {
+        console.error("Loading error:", error);
+        showToast("Could not load reports. Check connection and settings.");
+    }
+}
+
+// ==========================================
+// SAVE OR UPDATE ONLINE REPORT
+// ==========================================
+
+async function saveOnlineItem(item, isEditing) {
+    try {
+        let result;
+
+        if (isEditing) {
+            result = await db
+                .from("items")
+                .update({ data: item })
+                .eq("id", String(item.id));
+        } else {
+            result = await db
+                .from("items")
+                .insert({
+                    id: String(item.id),
+                    data: item
+                });
+        }
+
+        if (result.error) throw result.error;
+
+        return true;
+
+    } catch (error) {
+        console.error("Saving error:", error);
+        showToast("Could not save report online.");
+        return false;
+    }
+}
+
+// ==========================================
+// DELETE ONLINE REPORT
+// ==========================================
+
+async function deleteOnlineItem(id) {
+    try {
+        const { error } = await db
+            .from("items")
+            .delete()
+            .eq("id", String(id));
+
+        if (error) throw error;
+
+        return true;
+
+    } catch (error) {
+        console.error("Delete error:", error);
+        showToast("Could not delete report online.");
+        return false;
+    }
+}
+
+// ==========================================
+// DASHBOARD
+// ==========================================
+
 function updateDashboard() {
     $("totalCount").textContent = items.length;
+
     $("lostCount").textContent =
-        items.filter(item => item.type === "Lost" && item.status === "Active").length;
+        items.filter(item =>
+            item.type === "Lost" && item.status === "Active"
+        ).length;
+
     $("foundCount").textContent =
-        items.filter(item => item.type === "Found" && item.status === "Active").length;
+        items.filter(item =>
+            item.type === "Found" && item.status === "Active"
+        ).length;
+
     $("resolvedCount").textContent =
         items.filter(item => item.status === "Resolved").length;
 }
 
+// ==========================================
+// FORM FUNCTIONS
+// ==========================================
+
 function resetForm() {
     form.reset();
+
     $("editId").value = "";
     $("formTitle").textContent = "Report an Item";
     $("saveBtn").textContent = "Submit Report";
@@ -68,6 +208,10 @@ function closeForm() {
     resetForm();
 }
 
+// ==========================================
+// DISPLAY REPORTS
+// ==========================================
+
 function renderItems() {
     updateDashboard();
 
@@ -78,8 +222,11 @@ function renderItems() {
 
     const filtered = items.filter(item => {
         const text = [
-            item.name, item.category, item.location,
-            item.description, item.type
+            item.name,
+            item.category,
+            item.location,
+            item.description,
+            item.type
         ].join(" ").toLowerCase();
 
         return (
@@ -92,7 +239,7 @@ function renderItems() {
                 (status === "Resolved" && item.status === "Resolved")
             )
         );
-    }).sort((a, b) => b.createdAt - a.createdAt);
+    }).sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
 
     if (!filtered.length) {
         container.innerHTML = `
@@ -116,13 +263,17 @@ function renderItems() {
                     <span class="tag ${item.type.toLowerCase()}">
                         ${escapeHTML(item.type)}
                     </span>
+
                     <span class="tag ${item.status === "Resolved" ? "resolved" : "found"}">
                         ${escapeHTML(item.status)}
                     </span>
                 </div>
 
                 <h3>${escapeHTML(item.name)}</h3>
-                <p class="description">${escapeHTML(item.description)}</p>
+
+                <p class="description">
+                    ${escapeHTML(item.description)}
+                </p>
 
                 <div class="item-details">
                     <div>📁 ${escapeHTML(item.category)}</div>
@@ -132,21 +283,32 @@ function renderItems() {
                 </div>
 
                 <div class="card-actions">
-                    <button class="edit-btn" data-action="edit"
-                        data-id="${escapeHTML(item.id)}">✏️ Edit</button>
+                    <button class="edit-btn"
+                        data-action="edit"
+                        data-id="${escapeHTML(item.id)}">
+                        ✏️ Edit
+                    </button>
 
-                    <button class="status-btn" data-action="status"
+                    <button class="status-btn"
+                        data-action="status"
                         data-id="${escapeHTML(item.id)}">
                         ${item.status === "Resolved" ? "↩ Reopen" : "✓ Resolve"}
                     </button>
 
-                    <button class="delete-btn" data-action="delete"
-                        data-id="${escapeHTML(item.id)}">🗑 Delete</button>
+                    <button class="delete-btn"
+                        data-action="delete"
+                        data-id="${escapeHTML(item.id)}">
+                        🗑 Delete
+                    </button>
                 </div>
             </div>
         </article>
     `).join("");
 }
+
+// ==========================================
+// EDIT REPORT
+// ==========================================
 
 function editItem(id) {
     const item = items.find(item => item.id === id);
@@ -176,7 +338,11 @@ function editItem(id) {
     openForm();
 }
 
-container.addEventListener("click", event => {
+// ==========================================
+// CARD ACTIONS
+// ==========================================
+
+container.addEventListener("click", async event => {
     const button = event.target.closest("button[data-action]");
     if (!button) return;
 
@@ -191,21 +357,35 @@ container.addEventListener("click", event => {
     }
 
     if (action === "status") {
-        item.status = item.status === "Active" ? "Resolved" : "Active";
-        saveData();
-        renderItems();
-        showToast("Item status updated successfully!");
+        const updatedItem = {
+            ...item,
+            status: item.status === "Active" ? "Resolved" : "Active"
+        };
+
+        if (await saveOnlineItem(updatedItem, true)) {
+            items = items.map(existing =>
+                existing.id === id ? updatedItem : existing
+            );
+
+            renderItems();
+            showToast("Item status updated!");
+        }
     }
 
     if (action === "delete") {
         if (confirm("Are you sure you want to delete this report?")) {
-            items = items.filter(item => item.id !== id);
-            saveData();
-            renderItems();
-            showToast("Report deleted successfully!");
+            if (await deleteOnlineItem(id)) {
+                items = items.filter(item => item.id !== id);
+                renderItems();
+                showToast("Report deleted successfully!");
+            }
         }
     }
 });
+
+// ==========================================
+// IMAGE UPLOAD
+// ==========================================
 
 imageInput.addEventListener("change", () => {
     const file = imageInput.files[0];
@@ -237,7 +417,11 @@ imageInput.addEventListener("change", () => {
     reader.readAsDataURL(file);
 });
 
-form.addEventListener("submit", event => {
+// ==========================================
+// SUBMIT OR UPDATE REPORT
+// ==========================================
+
+form.addEventListener("submit", async event => {
     event.preventDefault();
 
     const editId = $("editId").value;
@@ -258,38 +442,48 @@ form.addEventListener("submit", event => {
         return;
     }
 
-    if (editId) {
-        const index = items.findIndex(item => item.id === editId);
+    const existingItem = items.find(item => item.id === editId);
 
-        if (index !== -1) {
-            items[index] = {
-                ...items[index],
-                ...itemData
-            };
-        }
+    const item = {
+        ...(existingItem || {}),
+        ...itemData,
+        id: editId || (
+            crypto.randomUUID
+                ? crypto.randomUUID()
+                : String(Date.now())
+        ),
+        status: existingItem ? existingItem.status : "Active",
+        createdAt: existingItem ? existingItem.createdAt : Date.now()
+    };
+
+    $("saveBtn").disabled = true;
+    $("saveBtn").textContent = "Saving...";
+
+    const success = await saveOnlineItem(item, Boolean(editId));
+
+    $("saveBtn").disabled = false;
+    $("saveBtn").textContent = editId ? "Update Report" : "Submit Report";
+
+    if (!success) return;
+
+    if (editId) {
+        items = items.map(existing =>
+            existing.id === editId ? item : existing
+        );
 
         showToast("Report updated successfully!");
     } else {
-        items.push({
-            id: crypto.randomUUID
-                ? crypto.randomUUID()
-                : String(Date.now()),
-            ...itemData,
-            status: "Active",
-            createdAt: Date.now()
-        });
-
+        items.push(item);
         showToast("Report submitted successfully!");
     }
 
-    try {
-        saveData();
-        closeForm();
-        renderItems();
-    } catch (error) {
-        showToast("Storage is full. Try a smaller image.");
-    }
+    closeForm();
+    renderItems();
 });
+
+// ==========================================
+// NAVIGATION AND FILTERS
+// ==========================================
 
 $("reportBtn").addEventListener("click", () => {
     resetForm();
@@ -307,4 +501,8 @@ $("cancelBtn").addEventListener("click", closeForm);
         );
     });
 
-renderItems();
+// ==========================================
+// START APPLICATION
+// ==========================================
+
+loadItems();
