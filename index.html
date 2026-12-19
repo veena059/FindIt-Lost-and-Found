@@ -1,0 +1,190 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FindIt | Lost & Found</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="header">
+    <div class="brand">
+        <div class="logo">F</div>
+        <div>
+            <h1>FindIt</h1>
+            <p>Lost & Found Management System</p>
+        </div>
+    </div>
+    <button class="primary-btn" id="reportBtn">+ Report Item</button>
+</header>
+
+<main class="container">
+
+    <section class="welcome">
+        <div>
+            <span class="eyebrow">COMMUNITY LOST & FOUND PORTAL</span>
+            <h2>Lost something? <span>Let's find it.</span></h2>
+            <p>Report missing belongings or help someone reunite with their lost items.</p>
+        </div>
+        <div class="welcome-icon">🔎</div>
+    </section>
+
+    <section class="stats">
+        <div class="stat-card">
+            <span>📦</span>
+            <p>Total Reports</p>
+            <h2 id="totalCount">0</h2>
+        </div>
+        <div class="stat-card">
+            <span>🔴</span>
+            <p>Lost Items</p>
+            <h2 id="lostCount">0</h2>
+        </div>
+        <div class="stat-card">
+            <span>🟢</span>
+            <p>Found Items</p>
+            <h2 id="foundCount">0</h2>
+        </div>
+        <div class="stat-card">
+            <span>✅</span>
+            <p>Resolved</p>
+            <h2 id="resolvedCount">0</h2>
+        </div>
+    </section>
+
+    <section class="report-section" id="reportSection">
+        <div class="section-heading">
+            <div>
+                <span class="eyebrow">SUBMIT A REPORT</span>
+                <h2 id="formTitle">Report an Item</h2>
+            </div>
+            <button class="close-btn" id="closeForm">✕</button>
+        </div>
+
+        <form id="itemForm">
+            <input type="hidden" id="editId">
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Report Type *</label>
+                    <select id="type" required>
+                        <option value="Lost">Lost Item</option>
+                        <option value="Found">Found Item</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label>Item Name *</label>
+                    <input id="itemName" type="text"
+                        placeholder="e.g. Black Wallet" required maxlength="60">
+                </div>
+
+                <div class="field">
+                    <label>Category *</label>
+                    <select id="category" required>
+                        <option value="">Select Category</option>
+                        <option>Electronics</option>
+                        <option>Documents</option>
+                        <option>Wallet / Money</option>
+                        <option>Bags</option>
+                        <option>Keys</option>
+                        <option>Clothing</option>
+                        <option>Accessories</option>
+                        <option>Other</option>
+                    </select>
+                </div>
+
+                <div class="field">
+                    <label>Date *</label>
+                    <input id="date" type="date" required>
+                </div>
+
+                <div class="field">
+                    <label>Location *</label>
+                    <input id="location" type="text"
+                        placeholder="Where was it lost/found?" required maxlength="100">
+                </div>
+
+                <div class="field">
+                    <label>Contact Information *</label>
+                    <input id="contact" type="text"
+                        placeholder="Phone number or email" required maxlength="100">
+                </div>
+
+                <div class="field full">
+                    <label>Description *</label>
+                    <textarea id="description"
+                        placeholder="Describe the item and any identifying features..."
+                        required maxlength="500"></textarea>
+                </div>
+
+                <div class="field full">
+                    <label>Item Photograph (Optional)</label>
+                    <input id="image" type="file" accept="image/*">
+                    <small>Maximum image size: 1 MB.</small>
+                    <img id="imagePreview" class="preview" alt="Selected item preview">
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button type="button" class="secondary-btn" id="cancelBtn">Cancel</button>
+                <button type="submit" class="primary-btn" id="saveBtn">Submit Report</button>
+            </div>
+        </form>
+    </section>
+
+    <section class="items-section">
+        <div class="section-heading">
+            <div>
+                <span class="eyebrow">COMMUNITY REPORTS</span>
+                <h2>Browse Items</h2>
+            </div>
+        </div>
+
+        <div class="filters">
+            <input type="search" id="searchInput"
+                placeholder="🔍 Search items, locations or descriptions...">
+
+            <select id="typeFilter">
+                <option value="All">All Types</option>
+                <option value="Lost">Lost Items</option>
+                <option value="Found">Found Items</option>
+            </select>
+
+            <select id="categoryFilter">
+                <option value="All">All Categories</option>
+                <option>Electronics</option>
+                <option>Documents</option>
+                <option>Wallet / Money</option>
+                <option>Bags</option>
+                <option>Keys</option>
+                <option>Clothing</option>
+                <option>Accessories</option>
+                <option>Other</option>
+            </select>
+
+            <select id="statusFilter">
+                <option value="All">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Resolved">Resolved</option>
+            </select>
+        </div>
+
+        <div id="itemsContainer" class="items-grid"></div>
+    </section>
+
+    <footer>
+        <h3>FindIt</h3>
+        <p>Helping communities reconnect with their belongings.</p>
+        <p>© 2026 FindIt Lost & Found Management System</p>
+    </footer>
+
+</main>
+
+<div id="toast" class="toast" role="status"></div>
+
+<script src="script.js"></script>
+</body>
+</html>
