@@ -1,21 +1,17 @@
 
 // ==========================================
-// FINDIT - SHARED LOST & FOUND APPLICATION
+// FINDIT - SECURE SHARED LOST & FOUND SYSTEM
 // ==========================================
 
 // 1. SUPABASE CONNECTION
 const SUPABASE_URL = "https://yprdrkivorueanbcxaac.supabase.co";
-
-// Paste your Supabase Publishable key between the quotes.
 const SUPABASE_KEY = "sb_publishable_1m-lxaJ62njW89Tofh_c3Q_8xPA5BsK";
 
-const db = window.supabase.createClient(
-    SUPABASE_URL,
-    SUPABASE_KEY
-);
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let items = [];
 let currentImage = "";
+let currentUser = null;
 let toastTimer;
 
 const $ = id => document.getElementById(id);
@@ -27,7 +23,167 @@ const preview = $("imagePreview");
 const container = $("itemsContainer");
 
 // ==========================================
-// BASIC FUNCTIONS
+// 2. AUTHENTICATION INTERFACE
+// ==========================================
+
+const authPanel = document.createElement("section");
+authPanel.id = "authPanel";
+
+authPanel.style.cssText = `
+    max-width:1100px;
+    margin:15px auto;
+    padding:18px;
+    background:#fff;
+    border-radius:12px;
+    box-shadow:0 2px 12px rgba(0,0,0,0.07);
+`;
+
+authPanel.innerHTML = `
+    <div id="authLoggedOut">
+        <h3 style="margin-top:0">Account Access</h3>
+        <p id="authMessage">Sign in or create an account to report items.</p>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+            <button id="showLogin" class="primary-btn" type="button">Login</button>
+            <button id="showSignup" class="secondary-btn" type="button">Sign Up</button>
+        </div>
+
+        <form id="authForm">
+            <div class="field">
+                <label>Email Address</label>
+                <input id="authEmail" type="email"
+                    placeholder="Enter your email" required>
+            </div>
+
+            <div class="field">
+                <label>Password</label>
+                <input id="authPassword" type="password"
+                    placeholder="At least 6 characters"
+                    minlength="6" required>
+            </div>
+
+            <button class="primary-btn" id="authSubmit" type="submit">
+                Login
+            </button>
+        </form>
+    </div>
+
+    <div id="authLoggedIn" style="display:none">
+        <p id="loggedInText"></p>
+        <button id="logoutBtn" class="secondary-btn" type="button">
+            Logout
+        </button>
+    </div>
+`;
+
+document.querySelector(".header").insertAdjacentElement("afterend", authPanel);
+
+let authMode = "login";
+
+function setAuthMessage(message) {
+    $("authMessage").textContent = message;
+}
+
+function updateAuthUI() {
+    $("authLoggedOut").style.display = currentUser ? "none" : "block";
+    $("authLoggedIn").style.display = currentUser ? "block" : "none";
+
+    if (currentUser) {
+        $("loggedInText").textContent =
+            "Signed in as: " + currentUser.email;
+    }
+
+    $("reportBtn").textContent = currentUser
+        ? "+ Report Item"
+        : "Login to Report";
+
+    renderItems();
+}
+
+$("showLogin").addEventListener("click", () => {
+    authMode = "login";
+    $("authSubmit").textContent = "Login";
+    setAuthMessage("Login to your FindIt account.");
+});
+
+$("showSignup").addEventListener("click", () => {
+    authMode = "signup";
+    $("authSubmit").textContent = "Create Account";
+    setAuthMessage("Create your FindIt account.");
+});
+
+$("authForm").addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const email = $("authEmail").value.trim();
+    const password = $("authPassword").value;
+
+    $("authSubmit").disabled = true;
+    $("authSubmit").textContent = "Please wait...";
+
+    try {
+        if (authMode === "signup") {
+            const { data, error } = await db.auth.signUp({
+                email,
+                password
+            });
+
+            if (error) throw error;
+
+            if (data.session) {
+                setAuthMessage("Account created successfully!");
+            } else {
+                setAuthMessage(
+                    "Registration successful! Check your email for the verification link, then log in."
+                );
+            }
+        } else {
+            const { error } = await db.auth.signInWithPassword({
+                email,
+                password
+            });
+
+            if (error) throw error;
+
+            setAuthMessage("Login successful!");
+        }
+
+    } catch (error) {
+        console.error("Authentication error:", error);
+        setAuthMessage(error.message || "Authentication failed.");
+    }
+
+    $("authSubmit").disabled = false;
+    $("authSubmit").textContent =
+        authMode === "signup" ? "Create Account" : "Login";
+});
+
+$("logoutBtn").addEventListener("click", async () => {
+    const { error } = await db.auth.signOut();
+
+    if (error) {
+        console.error(error);
+        showToast("Could not log out.");
+    } else {
+        showToast("Logged out successfully.");
+    }
+});
+
+// ==========================================
+// 3. AUTHENTICATION SESSION
+// ==========================================
+
+db.auth.onAuthStateChange((event, session) => {
+    currentUser = session?.user || null;
+
+    updateAuthUI();
+
+    // Load reports after the authentication state changes.
+    setTimeout(() => loadItems(), 0);
+});
+
+// ==========================================
+// 4. BASIC FUNCTIONS
 // ==========================================
 
 function escapeHTML(value = "") {
@@ -52,65 +208,41 @@ function showToast(message) {
 }
 
 // ==========================================
-// LOAD REPORTS FROM SUPABASE
+// 5. LOAD SHARED REPORTS
 // ==========================================
 
 async function loadItems() {
-    showToast("Loading shared reports...");
-
     try {
         const { data, error } = await db
             .from("items")
-            .select("id, data");
+            .select("id, data, user_id");
 
         if (error) throw error;
 
-        // Import old local reports only if the online
-        // database is empty.
-        if (data.length === 0) {
-            const oldItems = JSON.parse(
-                localStorage.getItem("finditOnlineItems") || "[]"
-            );
-
-            if (oldItems.length > 0) {
-                const { error: importError } = await db
-                    .from("items")
-                    .insert(
-                        oldItems.map(item => ({
-                            id: String(item.id),
-                            data: item
-                        }))
-                    );
-
-                if (importError) throw importError;
-
-                localStorage.removeItem("finditOnlineItems");
-
-                showToast("Previous reports imported!");
-                
-                return await loadItems();
-            }
-        }
-
         items = data.map(row => ({
             ...row.data,
-            id: row.id
+            id: row.id,
+            user_id: row.user_id
         }));
 
         renderItems();
-        showToast("Shared reports loaded!");
 
     } catch (error) {
         console.error("Loading error:", error);
-        showToast("Could not load reports. Check connection and settings.");
+        showToast("Could not load reports. Check connection.");
     }
 }
 
 // ==========================================
-// SAVE OR UPDATE ONLINE REPORT
+// 6. SAVE OR UPDATE REPORT
 // ==========================================
 
 async function saveOnlineItem(item, isEditing) {
+    if (!currentUser) {
+        showToast("Please log in first.");
+        return false;
+    }
+
     try {
         let result;
 
@@ -118,13 +250,15 @@ async function saveOnlineItem(item, isEditing) {
             result = await db
                 .from("items")
                 .update({ data: item })
-                .eq("id", String(item.id));
+                .eq("id", String(item.id))
+                .eq("user_id", currentUser.id);
         } else {
             result = await db
                 .from("items")
                 .insert({
                     id: String(item.id),
-                    data: item
+                    data: item,
+                    user_id: currentUser.id
                 });
         }
 
@@ -140,15 +274,18 @@ async function saveOnlineItem(item, isEditing) {
 }
 
 // ==========================================
-// DELETE ONLINE REPORT
+// 7. DELETE REPORT
 // ==========================================
 
 async function deleteOnlineItem(id) {
+    if (!currentUser) return false;
+
     try {
         const { error } = await db
             .from("items")
             .delete()
-            .eq("id", String(id));
+            .eq("id", String(id))
+            .eq("user_id", currentUser.id);
 
         if (error) throw error;
 
@@ -162,7 +299,7 @@ async function deleteOnlineItem(id) {
 }
 
 // ==========================================
-// DASHBOARD
+// 8. DASHBOARD
 // ==========================================
 
 function updateDashboard() {
@@ -183,7 +320,7 @@ function updateDashboard() {
 }
 
 // ==========================================
-// FORM FUNCTIONS
+// 9. FORM FUNCTIONS
 // ==========================================
 
 function resetForm() {
@@ -209,7 +346,7 @@ function closeForm() {
 }
 
 // ==========================================
-// DISPLAY REPORTS
+// 10. DISPLAY REPORTS
 // ==========================================
 
 function renderItems() {
@@ -239,7 +376,9 @@ function renderItems() {
                 (status === "Resolved" && item.status === "Resolved")
             )
         );
-    }).sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+    }).sort((a, b) =>
+        Number(b.createdAt) - Number(a.createdAt)
+    );
 
     if (!filtered.length) {
         container.innerHTML = `
@@ -251,16 +390,26 @@ function renderItems() {
         return;
     }
 
-    container.innerHTML = filtered.map(item => `
+    container.innerHTML = filtered.map(item => {
+        const isOwner =
+            currentUser && item.user_id === currentUser.id;
+
+        const safeImage =
+            typeof item.image === "string" &&
+            item.image.startsWith("data:image/")
+                ? item.image
+                : "";
+
+        return `
         <article class="item-card">
-            ${item.image
-                ? `<img class="item-image" src="${item.image}" alt="Reported item">`
+            ${safeImage
+                ? `<img class="item-image" src="${safeImage}" alt="Reported item">`
                 : `<div class="no-image">📦</div>`
             }
 
             <div class="item-content">
                 <div class="item-top">
-                    <span class="tag ${item.type.toLowerCase()}">
+                    <span class="tag ${escapeHTML(item.type).toLowerCase()}">
                         ${escapeHTML(item.type)}
                     </span>
 
@@ -282,37 +431,44 @@ function renderItems() {
                     <div class="contact">📞 ${escapeHTML(item.contact)}</div>
                 </div>
 
-                <div class="card-actions">
-                    <button class="edit-btn"
-                        data-action="edit"
-                        data-id="${escapeHTML(item.id)}">
-                        ✏️ Edit
-                    </button>
+                ${isOwner ? `
+                    <div class="card-actions">
+                        <button class="edit-btn"
+                            data-action="edit"
+                            data-id="${escapeHTML(item.id)}">
+                            ✏️ Edit
+                        </button>
 
-                    <button class="status-btn"
-                        data-action="status"
-                        data-id="${escapeHTML(item.id)}">
-                        ${item.status === "Resolved" ? "↩ Reopen" : "✓ Resolve"}
-                    </button>
+                        <button class="status-btn"
+                            data-action="status"
+                            data-id="${escapeHTML(item.id)}">
+                            ${item.status === "Resolved" ? "↩ Reopen" : "✓ Resolve"}
+                        </button>
 
-                    <button class="delete-btn"
-                        data-action="delete"
-                        data-id="${escapeHTML(item.id)}">
-                        🗑 Delete
-                    </button>
-                </div>
+                        <button class="delete-btn"
+                            data-action="delete"
+                            data-id="${escapeHTML(item.id)}">
+                            🗑 Delete
+                        </button>
+                    </div>
+                ` : ""}
             </div>
-        </article>
-    `).join("");
+        </article>`;
+    }).join("");
 }
 
 // ==========================================
-// EDIT REPORT
+// 11. EDIT REPORT
 // ==========================================
 
 function editItem(id) {
     const item = items.find(item => item.id === id);
-    if (!item) return;
+
+    if (!item || !currentUser ||
+        item.user_id !== currentUser.id) {
+        showToast("You can only edit your own reports.");
+        return;
+    }
 
     $("editId").value = item.id;
     $("type").value = item.type;
@@ -339,7 +495,7 @@ function editItem(id) {
 }
 
 // ==========================================
-// CARD ACTIONS
+// 12. CARD ACTIONS
 // ==========================================
 
 container.addEventListener("click", async event => {
@@ -351,6 +507,11 @@ container.addEventListener("click", async event => {
 
     const item = items.find(item => item.id === id);
     if (!item) return;
+
+    if (!currentUser || item.user_id !== currentUser.id) {
+        showToast("You can manage only your own reports.");
+        return;
+    }
 
     if (action === "edit") {
         editItem(id);
@@ -384,7 +545,7 @@ container.addEventListener("click", async event => {
 });
 
 // ==========================================
-// IMAGE UPLOAD
+// 13. IMAGE UPLOAD
 // ==========================================
 
 imageInput.addEventListener("change", () => {
@@ -418,13 +579,27 @@ imageInput.addEventListener("change", () => {
 });
 
 // ==========================================
-// SUBMIT OR UPDATE REPORT
+// 14. SUBMIT OR UPDATE REPORT
 // ==========================================
 
 form.addEventListener("submit", async event => {
     event.preventDefault();
 
+    if (!currentUser) {
+        showToast("Please log in before reporting an item.");
+        authPanel.scrollIntoView({ behavior: "smooth" });
+        return;
+    }
+
     const editId = $("editId").value;
+
+    const existingItem = items.find(item => item.id === editId);
+
+    if (editId &&
+        (!existingItem || existingItem.user_id !== currentUser.id)) {
+        showToast("You cannot edit another user's report.");
+        return;
+    }
 
     const itemData = {
         type: $("type").value,
@@ -441,8 +616,6 @@ form.addEventListener("submit", async event => {
         showToast("Please fill in all required fields.");
         return;
     }
-
-    const existingItem = items.find(item => item.id === editId);
 
     const item = {
         ...(existingItem || {}),
@@ -462,7 +635,8 @@ form.addEventListener("submit", async event => {
     const success = await saveOnlineItem(item, Boolean(editId));
 
     $("saveBtn").disabled = false;
-    $("saveBtn").textContent = editId ? "Update Report" : "Submit Report";
+    $("saveBtn").textContent =
+        editId ? "Update Report" : "Submit Report";
 
     if (!success) return;
 
@@ -473,7 +647,11 @@ form.addEventListener("submit", async event => {
 
         showToast("Report updated successfully!");
     } else {
-        items.push(item);
+        items.push({
+            ...item,
+            user_id: currentUser.id
+        });
+
         showToast("Report submitted successfully!");
     }
 
@@ -482,10 +660,16 @@ form.addEventListener("submit", async event => {
 });
 
 // ==========================================
-// NAVIGATION AND FILTERS
+// 15. NAVIGATION AND FILTERS
 // ==========================================
 
 $("reportBtn").addEventListener("click", () => {
+    if (!currentUser) {
+        showToast("Please log in to report an item.");
+        authPanel.scrollIntoView({ behavior: "smooth" });
+        return;
+    }
+
     resetForm();
     openForm();
 });
@@ -502,7 +686,42 @@ $("cancelBtn").addEventListener("click", closeForm);
     });
 
 // ==========================================
-// START APPLICATION
+// 16. START APPLICATION
 // ==========================================
 
-loadItems();
+async function startApplication() {
+    const { data, error } = await db.auth.getSession();
+
+    if (error) {
+        console.error("Session error:", error);
+        showToast("Could not check login session.");
+        return;
+    }
+
+    currentUser = data.session?.user || null;
+    updateAuthUI();
+    await loadItems();
+}
+
+
+// ==========================================
+// 17. AUTOMATIC REALTIME UPDATES
+// ==========================================
+
+const finditChannel = db
+    .channel("findit-live-updates")
+    .on(
+        "postgres_changes",
+        {
+            event: "*",
+            schema: "public",
+            table: "items"
+        },
+        () => {
+            loadItems();
+        }
+    )
+    .subscribe();
+
+startApplication();
+
